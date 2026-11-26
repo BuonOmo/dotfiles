@@ -4,14 +4,18 @@ import itertools
 import os
 import re
 import shutil
-import subprocess
 import sys
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta
-from pprint import pprint
+from pathlib import Path
 
-URL = "https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip"
+
+def dbg(*args, **kwargs):
+    # print(*args, file=sys.stderr, **kwargs)
+    pass
+
+
 # TODO: find id of the stop, don't assume it.
 GRENOBLE_ID = "87747006"
 LYON_PD_ID = "87723197"
@@ -19,7 +23,6 @@ STOP_IDS = {
     "Grenoble": GRENOBLE_ID,
     "Lyon Part Dieu": LYON_PD_ID,
 }
-CACHE_PATH = os.path.expanduser("~/.cache/horaire-train/gtfs.zip")
 
 
 class TTYStr(str):
@@ -92,48 +95,145 @@ def timed(func):
     return wrapper
 
 
-def parse_gtfs(gtfs_path, filename):
-    with subprocess.Popen(
-        ["unzip", "-p", gtfs_path, filename],
-        stdout=subprocess.PIPE,
-    ) as proc:
-        if proc.stdout is None:
-            raise RuntimeError("Failed to open GTFS file")
+def parse_gtfs_zip(gtfs_path, filename):
+    from zipfile import ZipFile
 
-        headers = proc.stdout.readline().decode("utf-8").strip().split(",")
-        for line in proc.stdout:
+    with ZipFile(gtfs_path).open(filename) as f:
+        headers = f.readline().decode("utf-8").strip().split(",")
+        for line in f:
+            l = line.decode("utf-8").strip().split(",")
+            z = zip(headers, l)
+            d = dict(z)
+            yield d
+
+
+def parse_gtfs_csv(gtfs_file: Path | str):
+    from csv import DictReader
+
+    with open(gtfs_file) as f:
+        yield from DictReader(f)
+
+
+def parse_gtfs(gtfs_file: Path | str):
+    with open(gtfs_file) as f:
+        headers = f.readline().strip().split(",")
+
+        for line in f:
+            yield dict(zip(headers, line.strip().split(",")))
+
+
+def parse_gtfs_mmap(gtfs_path, filename):
+    import mmap
+
+    with open(os.path.join(os.path.dirname(gtfs_path), filename), "r+b") as f:
+        map_file = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
+        it = iter(map_file.readline, b"")
+        headers = next(it).decode("utf-8").strip().split(",")
+        for line in it:
             yield dict(zip(headers, line.decode("utf-8").strip().split(",")))
 
 
 class GTFS:
-    @classmethod
-    def init_gtfs(cls, url):
-        if not os.path.exists(CACHE_PATH):
-            os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
-            urllib.request.urlretrieve(url, CACHE_PATH)
+    CACHE_PATH = Path.home() / ".cache" / "horaire_train.py"
+    FEED_URL = "https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip"
 
     @classmethod
-    def fetch_gtfs(cls, url):
-        cls.init_gtfs(url)
+    def fetch_gtfs(cls):
+        cls._init_gtfs()
+        cls._update_gtfs()
+        cls._filter_gtfs()
 
+        return cls.CACHE_PATH
+
+    @classmethod
+    def _download_and_extract_gtfs(cls):
+        import zipfile
+
+        urllib.request.urlretrieve(cls.FEED_URL, cls.CACHE_PATH / "gtfs.zip")
+
+        with zipfile.ZipFile(cls.CACHE_PATH / "gtfs.zip", "r") as zip_ref:
+            zip_ref.extractall(cls.CACHE_PATH)
+
+        os.remove(cls.CACHE_PATH / "gtfs.zip")
+
+    @classmethod
+    def _init_gtfs(cls, force=False):
+        if not cls.CACHE_PATH.exists():
+            cls.CACHE_PATH.mkdir(parents=True, exist_ok=True)
+
+        if force or not (cls.CACHE_PATH / "feed_info.txt").exists():
+            cls._download_and_extract_gtfs()
+
+    @classmethod
+    def _update_gtfs(cls):
         end_date = date.strptime(
-            next(parse_gtfs(CACHE_PATH, "feed_info.txt"))["feed_end_date"], "%Y%m%d"
+            next(parse_gtfs(cls.CACHE_PATH / "feed_info.txt"))["feed_end_date"],
+            "%Y%m%d",
         )
         time_left = end_date - date.today()
 
         if time_left.days < 60:
             try:
-                urllib.request.urlretrieve(url, CACHE_PATH)
+                cls._download_and_extract_gtfs()
             except urllib.error.URLError:
                 print(
                     f"Failed to update GTFS. It will be outdated in {time_left.days} days\n",
                     file=sys.stderr,
                 )
-        return CACHE_PATH
+
+    @classmethod
+    def _filter_gtfs(cls):
+        """
+        Filter out GTFS data to only include trips between Grenoble and
+        Lyon Part Dieu.
+        """
+        # Quick check.
+        with open(cls.CACHE_PATH / "routes.txt", "r") as f:
+            if sum(1 for line in f) < 3:
+                return
+
+        gtfs = cls(cls.CACHE_PATH)
+
+        route_ids = {
+            r["route_id"]
+            for r in gtfs.routes
+            if "Grenoble" in r["route_long_name"]
+            and "Lyon Part Dieu" in r["route_long_name"]
+        }
+        trips = [t for t in gtfs.trips if t["route_id"] in route_ids]
+        trip_ids = {t["trip_id"] for t in trips}
+        service_ids = {t["service_id"] for t in trips}
+
+        def rewrite(filename, filter_func):
+            original = 0
+            new = 0
+            with open(cls.CACHE_PATH / filename, "r") as f:
+                lines = f.readlines()
+
+            with open(cls.CACHE_PATH / filename, "w") as f:
+                f.write(lines[0])  # write header
+                for i, line in enumerate(lines[1:]):
+                    original += 1
+                    if filter_func(i):
+                        new += 1
+                        f.write(line)
+
+            dbg(f"Filtered {filename}: {original} -> {new} ({new / original:.2%})")
+
+        rewrite(
+            "stop_times.txt",
+            lambda i: gtfs.stop_times[i]["trip_id"] in trip_ids,
+        )
+        rewrite(
+            "calendar_dates.txt",
+            lambda i: gtfs.calendar_dates[i]["service_id"] in service_ids,
+        )
+        rewrite("trips.txt", lambda i: gtfs.trips[i]["trip_id"] in trip_ids)
+        rewrite("routes.txt", lambda i: gtfs.routes[i]["route_id"] in route_ids)
 
     def __init__(self, gtfs_path):
         self.gtfs_path = gtfs_path
-        parse = timed(lambda filename: list(parse_gtfs(gtfs_path, filename)))
+        parse = lambda filename: list(parse_gtfs(gtfs_path / filename))
         self.trips = parse("trips.txt")
         self.stop_times = parse("stop_times.txt")
         self.routes = parse("routes.txt")
@@ -156,7 +256,7 @@ if __name__ == "__main__":
         for i in range(search_window)
     }
 
-    gtfs = GTFS(GTFS.fetch_gtfs(URL))
+    gtfs = GTFS(GTFS.fetch_gtfs())
     routes = filter(
         lambda r: (
             # NOTE: This works because we know how the dataset is structured. We
