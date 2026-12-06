@@ -1,5 +1,5 @@
 [core]
-	excludesfile = ~/.gitrc/gitignore.global
+	excludesfile = ~/.config/git/ignore
 	editor = $EDITOR --wait
 	pager = diff-so-fancy  | less --tabs=4 -RFX
 [http]
@@ -76,7 +76,7 @@
 	highlightRecent = "#333333, 20 month ago, #363c35, 19 month ago, #394437, 18 month ago, #3c4c39, 17 month ago, #3f543b, 16 month ago, #425c3d, 15 month ago, #45643f, 14 month ago, #486c41, 13 month ago, #4b7443, 12 month ago, #4e7c45, 11 month ago, #518447, 10 month ago, #548c49, 9 month ago, #57944b, 8 month ago, #5a9c4d, 7 month ago, #5da44f, 6 month ago, #60ac51, 5 month ago, #63b453, 4 month ago, #66bc55, 3 month ago, #69c457, 2 month ago, #6ccc59, 1 month ago, #6fd45b, 3 weeks ago, #72dc5d, 2 weeks ago, #75e45f, 1 week ago, #78EC61"
 [init]
 	defaultBranch = main
-	templateDir = ~/.gitrc/template # 'fd git-core 2> /dev/null' to find the original template.
+	templateDir = ~/.config/git/template # 'fd git-core 2> /dev/null' to find the original template.
 [commit]
 	verbose = true
 	gpgsign = true
