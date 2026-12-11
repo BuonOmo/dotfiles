@@ -99,7 +99,14 @@ export RUBY_CONFIGURE_OPTS="--with-openssl-dir=$(brew --prefix openssl@1.1)"
 
 # Python stuff
 
+# Add some ruby fun things to python.
 export PYTHONPATH="$HOME/.python:$PYTHONPATH"
+
+# Python REPL startup file.
+export PYTHONSTARTUP="$HOME/.config/python/startup.py"
+
+# Python executables
+export PATH="$HOME/.local/bin:$PATH"
 
 # Better man experience
 # Source: https://github.com/junegunn/fzf/wiki/examples#man-pages
