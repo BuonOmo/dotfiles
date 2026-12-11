@@ -1,0 +1,44 @@
+#!/usr/bin/env python
+
+
+import re
+import subprocess
+from itertools import batched
+from os import environ
+
+commits = subprocess.check_output(
+	['zsh', '-c', 'git log --pretty=format:"%s"'],
+	text=True,  # env=environ
+).splitlines()
+
+type_scope: dict[str, set[str]] = {}
+
+for commit in commits:
+	if match := re.match(r'^(\w+)(?:\((.*?)\))?:', commit):
+		type = match[1]
+		scope = match[2]
+		if scope is not None:
+			type_scope.setdefault(type, set()).add(scope)
+
+
+def format(type: str, scopes: list[str]) -> str:
+	str = ''
+	start = f'{type}('
+	first = True
+	for group in batched(scopes, 5):
+		if first:
+			str += start
+			first = False
+		else:
+			str += ',\n' + ' ' * len(start)
+		str += ', '.join(group)
+	str += ')'
+	return str
+
+
+print(
+	'\n\n'.join(
+		format(type, sorted(scopes)) if scopes else type
+		for type, scopes in type_scope.items()
+	),
+)

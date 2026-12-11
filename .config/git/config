@@ -31,7 +31,7 @@
 	which = "!_() { git config --global --get alias.$1;};_"
 	leg = log --date=short --pretty='%cd %h%d %aE: %s'
 	rank = shortlog -sn --no-merges
-	conventional = "!bash -c \"git log --pretty=format:'%s' | env rg --only-matching '^(\\w+(\\(.*?\\))?):' | sort --unique\""
+	conventional = "!git-conventional"
 [diff]
 	tool = vscode
 [difftool "vscode"]
