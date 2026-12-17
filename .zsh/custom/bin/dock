@@ -1,0 +1,23 @@
+#!/usr/bin/env zsh
+
+dock() {
+	local p
+	p="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")" || return 1
+	[ -e "$p" ] || {
+		echo "Not found: $1"
+		return 1
+	}
+	defaults write com.apple.dock persistent-others -array-add \
+		"<dict>
+  <key>tile-data</key><dict>
+    <key>file-data</key><dict>
+      <key>_CFURLString</key><string>$p</string>
+      <key>_CFURLStringType</key><integer>0</integer>
+    </dict>
+  </dict>
+  <key>tile-type</key><string>file-tile</string>
+</dict>"
+	killall Dock
+}
+
+dock "$1"
